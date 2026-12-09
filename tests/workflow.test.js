@@ -1,0 +1,138 @@
+import { test,before,after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp,rm,readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+let server,base,dir;
+before(async()=>{
+  dir=await mkdtemp(join(tmpdir(),'echo-workflow-'));
+  server=spawn(process.execPath,['server/main.js'],{env:{...process.env,PORT:'0',HOST:'127.0.0.1',ECHO_DATA_DIR:dir,GEMINI_API_KEY:'',CUSTODIAN_EMAIL:'desk@example.test',CUSTODIAN_PASSWORD:'custodian-for-tests'},stdio:['ignore','pipe','pipe']});
+  const [output]=await once(server.stdout,'data');
+  base=String(output).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+});
+after(async()=>{
+  if(server && server.exitCode===null){const exit=once(server,'exit');server.kill();await exit;}
+  if(dir)await rm(dir,{recursive:true,force:true});
+});
+function client(){
+  let cookie='';
+  return async(path,data,expected=200,method)=>{
+    const response=await fetch(base+'/api/'+path,{method:method||(data===undefined?'GET':'POST'),headers:{Cookie:cookie,...(data!==undefined?{'Content-Type':'application/json'}:{})},body:data===undefined?undefined:JSON.stringify(data)});
+    const body=await response.json();
+    assert.equal(response.status,expected,path+' '+JSON.stringify(body).slice(0,200));
+    if(response.headers.has('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];
+    return body;
+  };
+}
+test('guided protocol ranks similar cases, checks blind claims, approves once, redeems once and resets',async()=>{
+  const call=client();
+  await call('demo',{});
+  const lost=await call('fixture',{kind:'lost'});
+  await call('role',{role:'finder'});
+  const found=await call('fixture',{kind:'found'});
+  await call('role',{role:'challenger'});
+  let state=await call('state');
+  assert.equal(state.matches.length,2);
+  const [best,other]=state.matches;
+  assert.equal(best.lost,lost.id);assert.equal(best.found,found.id);assert.ok(best.score>other.score);
+  assert.ok(!JSON.stringify(state).includes('Blue comet'));
+  await call('reports/'+found.id+'/evidence',undefined,403);
+  const weak=await call('claims',{match:best.id});
+  assert.equal((await call('claims/'+weak.id+'/memory',{})).assessment,'Additional evidence required');
+  assert.equal((await call('claims',{match:best.id})).id,weak.id);
+  await call('claims/'+weak.id+'/memory',{});
+  assert.equal((await call('claims/'+weak.id+'/memory',{})).assessment,'Human review required');
+  await call('claims/'+weak.id+'/answer',{answer:'another guess'},409);
+  await call('claims/'+weak.id+'/approve',{},403);
+  await call('role',{role:'owner'});
+  await call('claims/'+weak.id+'/review',undefined,403);
+  const strong=await call('claims',{match:best.id});
+  await call('claims/'+strong.id+'/memory',{});
+  assert.equal((await call('claims/'+strong.id+'/memory',{})).assessment,'Strong supporting evidence');
+  await call('role',{role:'custodian'});
+  assert.equal((await call('state')).claims.length,2);
+  const reviewed=await call('claims/'+strong.id+'/review');
+  assert.ok(reviewed.photo);assert.equal(reviewed.responses.length,2);
+  const pass=await call('claims/'+strong.id+'/approve',{confirm:true});
+  await call('claims/'+weak.id+'/approve',{confirm:true},409);
+  assert.equal((await call('state')).passports[0].code,null);
+  await call('role',{role:'owner'});
+  state=await call('state');
+  let code=state.passports[0].code;
+  assert.match(code,/^[A-F0-9]{16}$/);assert.ok(state.notices.some(row=>row.target==='passport'&&!row.seen));
+  await call('notices/all',{});assert.ok((await call('state')).notices.every(row=>row.seen));
+  await call('passports/'+pass.id+'/pickup',{code},403);
+  const database=new DatabaseSync(join(dir,'echo.sqlite'));
+  database.prepare('UPDATE recoveries SET expires=? WHERE id=?').run(Date.now()-1000,pass.id);
+  database.close();
+  await call('role',{role:'custodian'});
+  await call('passports/'+pass.id+'/pickup',{code},409);
+  await call('role',{role:'owner'});
+  await call('passports/'+pass.id+'/renew',{});
+  const replacement=(await call('state')).passports[0].code;
+  assert.notEqual(replacement,code);
+  code=replacement;
+  await call('role',{role:'custodian'});
+  await call('passports/'+pass.id+'/pickup',{code:'incorrect'},409);
+  await call('passports/'+pass.id+'/pickup',{code});
+  await call('passports/'+pass.id+'/pickup',{code},409);
+  assert.ok((await call('state')).passports[0].closed);
+  await call('demo/reset',{});assert.equal((await call('state')).reports.length,0);
+});
+test('shared accounts keep private images, ownership statements and custodian operations scoped',async()=>{
+  const finder=client(),owner=client(),guest=client(),desk=client();
+  for(const [account,name] of [[finder,'finder'],[owner,'owner']])await account('auth',{action:'register',name,email:name+'@example.test',password:'secret-pass-for-test'});
+  await desk('auth',{action:'login',email:'desk@example.test',password:'custodian-for-tests'});
+  const photo='data:image/jpeg;base64,'+(await readFile('public/assets/sample.jpg')).toString('base64');
+  const sample={title:'Campus earbuds',description:'Black earbuds with a small diagonal scratch',features:{category:'Earbuds',colour:'Black'},area:'Union Hall'};
+  const payload={...sample,kind:'lost',occurred:'2026-12-01T08:00:00Z',requestId:'repeatable-submission'};
+  const lost=await owner('reports',payload);
+  assert.equal((await owner('reports',payload)).id,lost.id);
+  await owner('reports/'+lost.id,{...sample,title:'Graphite earbuds',kind:'lost'},200,'PUT');
+  const found=await finder('reports',{...sample,kind:'found',private:{detail:'violet thistle'},privatePhoto:photo});
+  await owner('reports/'+found.id+'/evidence',undefined,403);
+  await guest('reports/'+found.id+'/evidence',undefined,401);
+  const response=await fetch(base+'/api/reports/'+found.id+'/photo');
+  assert.equal(response.status,401);
+  await owner('role',{role:'custodian'},403);
+  await owner('fixture',{kind:'lost'},403);
+  const state=await owner('state');
+  assert.ok(!JSON.stringify(state).includes('violet thistle'));
+  assert.ok(!JSON.stringify(state).includes(photo.slice(0,100)));
+  assert.equal(state.reports.find(row=>row.id===found.id).hasImage,0);
+  const claim=await owner('claims',{match:state.matches[0].id});
+  assert.equal((await owner('claims/'+claim.id+'/answer',{answer:'violet thistle',photo})).assessment,'Strong supporting evidence');
+  await finder('claims/'+claim.id+'/review',undefined,403);
+  assert.equal((await desk('claims/'+claim.id+'/review')).locked.photo,photo);
+  const extra=await finder('reports',{...sample,kind:'found'});
+  await finder('reports/'+extra.id,undefined,200,'DELETE');
+  await owner('reports/'+lost.id,undefined,409,'DELETE');
+  const lab=client();await lab('demo',{});await lab('reports/'+found.id+'/evidence',undefined,404);
+});
+test('registration, password verification and session authentication retain existing access rules',async()=>{
+  const account=client();
+  await account('auth',{action:'register',name:'Auth Check',email:'auth-check@example.test',password:'long-test-password'});
+  await account('state');
+  const wrong=client();
+  await wrong('auth',{action:'login',email:'auth-check@example.test',password:'incorrect-password'},401);
+  const duplicate=client();
+  await duplicate('auth',{action:'register',name:'Another Name',email:'auth-check@example.test',password:'another-long-test-password'},409);
+  assert.equal((await account('logout',{})).ok,true);
+  await account('state',undefined,401);
+});
+
+test('missing signals are reweighted and incompatible timelines stay explicit',async()=>{
+  process.env.ECHO_DATA_DIR=dir;
+  const {radar}=await import('../server/agents.js');
+  const item={features:{colour:'Black'},description:'',lat:null,lon:null,occurred:null};
+  const matched=radar(item,item);
+  assert.equal(matched.score,100);assert.equal(matched.parts[0].weight,100);
+  assert.equal(matched.parts[3].score,null);
+  const earlier=radar({...item,occurred:'2026-01-02T12:00:00Z'},{...item,occurred:'2026-01-01T12:00:00Z'});
+  assert.ok(earlier.hours<0);assert.equal(earlier.parts[3].score,0);
+  (await import('../server/persistence/index.js')).close();
+});
