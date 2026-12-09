@@ -20,13 +20,21 @@ async function startServer(dir, extraEnv = {}) {
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
-  const [output] = await once(proc.stdout, 'data');
-  const base = String(output).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+  let err = '';
+  proc.stderr.on('data', d => { err += String(d); });
+  const base = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Server start timeout: ' + err)), 8000);
+    proc.stdout.on('data', chunk => {
+      const m = String(chunk).match(/http:\/\/127\.0\.0\.1:\d+/);
+      if (m) { clearTimeout(timer); resolve(m[0]); }
+    });
+    proc.once('exit', code => { clearTimeout(timer); reject(new Error('Server exited ' + code + ': ' + err)); });
+  });
   return { proc, base };
 }
 
 async function stopServer(proc) {
-  if (proc && proc.exitCode === null) {
+  if (proc && proc.exitCode === null && proc.signalCode === null) {
     const exit = once(proc, 'exit');
     proc.kill();
     await exit;

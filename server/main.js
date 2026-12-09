@@ -187,7 +187,7 @@ const server=createServer(async(req,res)=>{
   }
 });
 server.on('close',()=>close().catch(error=>console.error('Database close failed',error.code||error.name)));
-const shutdown=()=>{server.close();server.closeIdleConnections();};
+const shutdown=()=>{server.close();server.closeAllConnections();};
 process.once('SIGTERM',shutdown);
 process.once('SIGINT',shutdown);
 server.listen(Number(process.env.PORT||3000),process.env.HOST||'127.0.0.1',()=>console.log('ECHO listening at http://'+(process.env.HOST||'127.0.0.1')+':'+server.address().port+' · '+engine));

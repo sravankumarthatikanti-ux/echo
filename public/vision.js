@@ -77,8 +77,8 @@ function renderInspectPanel(state) {
   const live = state.visionInfo?.available;
   const a = visionState.analysis;
   const statusPill = live
-    ? pill('Live Gemini Vision · ' + state.visionInfo.model, 'good')
-    : pill('Offline Pixel Mode · GEMINI_API_KEY not set', 'warn');
+    ? pill('Live Gemini · ' + state.visionInfo.model, 'good')
+    : pill('Offline Pixel Mode', 'warn');
 
   const telemetry = a?.image
     ? `<div class="telemetry-grid">

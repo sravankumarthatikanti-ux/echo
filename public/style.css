@@ -23,7 +23,8 @@
 }
 
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:20px}
+[hidden]{display:none!important}
+html{scroll-behavior:smooth;scroll-padding-top:20px;overflow-x:clip}
 body{margin:0;overflow-x:clip}
 button,input,textarea,select{font:inherit}
 button,a,input,select,textarea{touch-action:manipulation}
@@ -105,7 +106,7 @@ li+li{margin-top:4px}
 .agentgrid h3{margin:12px 0 6px;font-size:17px}
 .agentgrid p{font-size:13px}
 .landing footer{border-top:1px solid var(--line);padding:22px 0}
-.landing footer .wrap,.topbar,.dialoghead,.rowhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.landing footer .wrap,.topbar,.dialoghead,.rowhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .landing footer p{font-size:12px}
 
 /* Workspace Shell */
@@ -144,7 +145,7 @@ li+li{margin-top:4px}
 .rowhead{margin-bottom:12px}
 .rowhead h2,.rowhead h3{margin:0}
 
-.pill{font-size:10px;letter-spacing:.3px;border:1px solid #355356;border-radius:4px;background:#112628;color:#8de7da;padding:3px 7px;display:inline-block;white-space:nowrap}
+.pill{font-size:10px;letter-spacing:.3px;border:1px solid #355356;border-radius:4px;background:#112628;color:#8de7da;padding:3px 7px;display:inline-block;max-width:100%;overflow-wrap:anywhere}
 .pill.warn{color:var(--amber);background:#2a2219;border-color:#685135}
 .pill.good{color:var(--green);background:#102922;border-color:#285543}
 

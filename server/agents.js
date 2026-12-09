@@ -138,7 +138,7 @@ export async function spectre(photo) {
   }
 }
 export async function compareVisual(lost,found) {
-  const toDataUri=value=>!value?null:typeof value==='string'?value:'data:image/jpeg;base64,'+value.toString('base64');
+  const toDataUri=value=>!value?null:typeof value==='string'?value:'data:image/jpeg;base64,'+Buffer.from(value).toString('base64');
   const lostUri=toDataUri(lost.image),foundUri=toDataUri(found.image);
   const lostTelemetry=lostUri?inspectJpeg(lostUri):null;
   const foundTelemetry=foundUri?inspectJpeg(foundUri):null;

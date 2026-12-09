@@ -53,7 +53,7 @@ export function radarResults(state) {
   const reports=state.reports.filter(row=>(!value('radcat')||row.features.category===value('radcat'))&&(!value('raddate')||row.occurred?.slice(0,10)>=value('raddate')));
   const matches=state.matches.filter(row=>reports.some(report=>report.id===row.found)&&reports.some(report=>report.id===row.lost)&&row.score>=Number(value('radscore'))&&(!value('raddist')||row.detail.km!==null && row.detail.km<=Number(value('raddist'))));
   const filtered=Number(value('radscore'))>0||value('raddist')!=='';
-  return mapView(state,matches,filtered?reports.filter(report=>matches.some(row=>[row.lost,row.found].includes(report.id))):reports)+matches.map(match=>`<div class="listrow"><div><strong>${esc(getReport(state,match.found)?.title)}</strong><small>${match.detail.km??'Unknown'} km · ${match.detail.hours===null?'Unknown':Number(match.detail.hours.toFixed(2))} h apart</small></div><a class="textbtn" href="#case/${match.id}">${match.score}% ↗</a></div>`).join('');
+  return mapView(state,matches,filtered?reports.filter(report=>matches.some(row=>[row.lost,row.found].includes(report.id))):reports)+matches.map(match=>`<div class="listrow"><div><strong>${esc(getReport(state,match.found)?.title)}</strong><small>${match.detail.km??'Unknown'} km · ${match.detail.hours===null?'Unknown':Number(match.detail.hours.toFixed(2))} h apart</small></div><a class="textbtn" href="#case/${match.id}" aria-label="Open case ${esc(match.id)} (${match.score}% similarity)">${match.score}% ↗</a></div>`).join('');
 }
 
 export function investigations(state,openRadar=false) {
